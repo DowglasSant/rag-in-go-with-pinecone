@@ -1,0 +1,6 @@
+Os atendimentos são feitos com horário marcado para reduzir o tempo de espera.
+Para agendar, informe o tipo de bicicleta, o serviço desejado e os horários disponíveis.
+O cliente pode remarcar sem custo avisando a oficina com pelo menos 24 horas de antecedência.
+
+O prazo para concluir o reparo depende da avaliação e da disponibilidade de peças.
+A equipe confirma a previsão de retirada depois de diagnosticar a bicicleta.

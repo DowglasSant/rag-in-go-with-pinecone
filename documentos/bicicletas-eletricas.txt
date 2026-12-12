@@ -1,0 +1,5 @@
+A Pedal Livre faz diagnóstico básico de bicicletas elétricas, incluindo inspeção de freios, pneus, transmissão e conexões externas.
+A oficina não abre nem repara células de bateria.
+Problemas internos no motor ou na bateria devem ser encaminhados ao fabricante ou a uma assistência autorizada.
+
+Antes de deixar uma bicicleta elétrica, remova acessórios pessoais e informe qualquer falha observada no sistema elétrico.

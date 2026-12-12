@@ -1,0 +1,6 @@
+O preço do serviço é informado depois da avaliação da bicicleta.
+A avaliação inicial não tem custo quando o cliente aprova o reparo.
+Se o cliente não aprovar o orçamento, a oficina pode cobrar uma taxa de diagnóstico, informada antes da avaliação.
+
+A Pedal Livre aceita PIX, dinheiro e cartões de débito e crédito.
+O pagamento é feito na retirada da bicicleta.
