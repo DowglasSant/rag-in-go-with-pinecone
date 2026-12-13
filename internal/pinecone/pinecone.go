@@ -61,13 +61,16 @@ func (r *Repositorio) ListarTextos(ctx context.Context) (map[string][]string, er
 			Prefix:          &prefix,
 			PaginationToken: token,
 		})
+
 		if err != nil {
 			return nil, fmt.Errorf("listar documentos no Pinecone: %w", err)
 		}
+
 		ids := make([]string, 0, len(pagina.Documents))
 		for _, documento := range pagina.Documents {
 			ids = append(ids, documento.Id)
 		}
+
 		for inicio := 0; inicio < len(ids); inicio += maxBatchSize {
 			fim := min(inicio+maxBatchSize, len(ids))
 			registros, err := r.index.FetchDocuments(ctx, &pc.FetchDocumentsRequest{
@@ -82,10 +85,12 @@ func (r *Repositorio) ListarTextos(ctx context.Context) (map[string][]string, er
 				if !ok {
 					return nil, fmt.Errorf("documento %q não encontrado no Pinecone", id)
 				}
+
 				documento, posicao, texto, err := lerCamposDocumento(id, registro)
 				if err != nil {
 					return nil, err
 				}
+
 				if textosPorPosicao[documento] == nil {
 					textosPorPosicao[documento] = make(map[int]string)
 				}
@@ -101,6 +106,7 @@ func (r *Repositorio) ListarTextos(ctx context.Context) (map[string][]string, er
 		if pagina.Pagination == nil || pagina.Pagination.Next == "" {
 			break
 		}
+
 		token = &pagina.Pagination.Next
 	}
 
@@ -156,9 +162,11 @@ func (r *Repositorio) AplicarAlteracoes(
 		resposta, err := r.index.UpsertDocuments(ctx, &pc.UpsertDocumentsRequest{
 			Documents: documentos[inicio:fim],
 		})
+
 		if err != nil {
 			return fmt.Errorf("gravar documentos no Pinecone: %w", err)
 		}
+
 		if int(resposta.UpsertedCount) != fim-inicio {
 			return fmt.Errorf("Pinecone aceitou %d de %d documentos", resposta.UpsertedCount, fim-inicio)
 		}
@@ -212,6 +220,7 @@ func (r *Repositorio) Buscar(ctx context.Context, embedding []float32, topK int)
 		if err != nil {
 			return nil, err
 		}
+
 		resultados = append(resultados, rag.Resultado{
 			Documento:    documento,
 			Posicao:      posicao,
@@ -219,6 +228,7 @@ func (r *Repositorio) Buscar(ctx context.Context, embedding []float32, topK int)
 			Similaridade: float64(*match.Score),
 		})
 	}
+
 	return resultados, nil
 }
 
@@ -226,14 +236,17 @@ func lerCamposDocumento(id string, campos pc.Document) (string, int, string, err
 	documento, docOK := campos["document"].(string)
 	texto, textoOK := campos["text"].(string)
 	posicao, posOK := campos["position"].(float64)
+
 	if !docOK || documento == "" || !textoOK || !posOK ||
 		posicao < 1 || posicao > math.MaxInt || math.Trunc(posicao) != posicao {
 		return "", 0, "", fmt.Errorf("metadados inválidos para o documento %q", id)
 	}
+
 	posicaoInt := int(posicao)
 	if id != vectorID(documento, posicaoInt) {
 		return "", 0, "", fmt.Errorf("ID e metadados inconsistentes para o documento %q", id)
 	}
+
 	return documento, posicaoInt, texto, nil
 }
 
