@@ -15,9 +15,11 @@ type embeddingRequest struct {
 }
 
 type embeddingResponse struct {
-	Data []struct {
-		Embedding []float32 `json:"embedding"`
-	} `json:"data"`
+	Data []embeddingResponseData `json:"data"`
+}
+
+type embeddingResponseData struct {
+	Embedding []float32 `json:"embedding"`
 }
 
 type Voyage struct {

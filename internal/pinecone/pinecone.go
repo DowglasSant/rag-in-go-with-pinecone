@@ -10,7 +10,6 @@ import (
 	"rag-pinecone/internal/rag"
 
 	pc "github.com/pinecone-io/go-pinecone/v7/pinecone"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const (
@@ -20,16 +19,19 @@ const (
 )
 
 type Repositorio struct {
-	index *pc.IndexConnection
+	index       *pc.IndexConnection
+	vectorField string
 }
 
-func Abrir(apiKey, host, namespace string) (*Repositorio, error) {
+func Abrir(apiKey, host, namespace, vectorField string) (*Repositorio, error) {
 	if apiKey == "" {
 		return nil, fmt.Errorf("defina PINECONE_API_KEY")
 	}
-
 	if host == "" {
 		return nil, fmt.Errorf("defina PINECONE_INDEX_HOST")
+	}
+	if vectorField == "" {
+		return nil, fmt.Errorf("defina PINECONE_VECTOR_FIELD")
 	}
 
 	client, err := pc.NewClient(pc.NewClientParams{ApiKey: apiKey})
@@ -42,7 +44,7 @@ func Abrir(apiKey, host, namespace string) (*Repositorio, error) {
 		return nil, fmt.Errorf("conectar ao índice Pinecone: %w", err)
 	}
 
-	return &Repositorio{index: index}, nil
+	return &Repositorio{index: index, vectorField: vectorField}, nil
 }
 
 func (r *Repositorio) Close() error {
@@ -55,58 +57,35 @@ func (r *Repositorio) ListarTextos(ctx context.Context) (map[string][]string, er
 	var token *string
 
 	for {
-		pagina, err := r.index.ListVectors(ctx, &pc.ListVectorsRequest{
+		pagina, err := r.index.ListDocuments(ctx, &pc.ListDocumentsRequest{
 			Prefix:          &prefix,
 			PaginationToken: token,
 		})
-
 		if err != nil {
-			return nil, fmt.Errorf("listar vetores no Pinecone: %w", err)
+			return nil, fmt.Errorf("listar documentos no Pinecone: %w", err)
 		}
-
-		ids := make([]string, 0, len(pagina.VectorIds))
-		for _, id := range pagina.VectorIds {
-			if id == nil {
-				return nil, fmt.Errorf("Pinecone retornou um ID de vetor vazio")
-			}
-
-			ids = append(ids, *id)
+		ids := make([]string, 0, len(pagina.Documents))
+		for _, documento := range pagina.Documents {
+			ids = append(ids, documento.Id)
 		}
-
 		for inicio := 0; inicio < len(ids); inicio += maxBatchSize {
 			fim := min(inicio+maxBatchSize, len(ids))
-			registros, err := r.index.FetchVectors(ctx, ids[inicio:fim])
+			registros, err := r.index.FetchDocuments(ctx, &pc.FetchDocumentsRequest{
+				Ids:           ids[inicio:fim],
+				IncludeFields: []string{"document", "position", "text"},
+			})
 			if err != nil {
-				return nil, fmt.Errorf("ler vetores no Pinecone: %w", err)
+				return nil, fmt.Errorf("ler documentos no Pinecone: %w", err)
 			}
-
 			for _, id := range ids[inicio:fim] {
-				registro, ok := registros.Vectors[id]
-				if !ok || registro.Metadata == nil {
-					return nil, fmt.Errorf("metadados ausentes para o vetor %q", id)
-				}
-
-				campos := registro.Metadata.AsMap()
-				documento, ok := campos["document"].(string)
-				if !ok || documento == "" {
-					return nil, fmt.Errorf("nome de documento inválido nos metadados do vetor %q", id)
-				}
-
-				texto, ok := campos["text"].(string)
+				registro, ok := registros.Documents[id]
 				if !ok {
-					return nil, fmt.Errorf("texto ausente nos metadados do vetor %q", id)
+					return nil, fmt.Errorf("documento %q não encontrado no Pinecone", id)
 				}
-
-				posicaoFloat, ok := campos["position"].(float64)
-				if !ok || posicaoFloat < 1 || posicaoFloat > math.MaxInt || math.Trunc(posicaoFloat) != posicaoFloat {
-					return nil, fmt.Errorf("posição inválida nos metadados do vetor %q", id)
+				documento, posicao, texto, err := lerCamposDocumento(id, registro)
+				if err != nil {
+					return nil, err
 				}
-
-				posicao := int(posicaoFloat)
-				if id != vectorID(documento, posicao) {
-					return nil, fmt.Errorf("ID e metadados inconsistentes para o vetor %q", id)
-				}
-
 				if textosPorPosicao[documento] == nil {
 					textosPorPosicao[documento] = make(map[int]string)
 				}
@@ -119,11 +98,10 @@ func (r *Repositorio) ListarTextos(ctx context.Context) (map[string][]string, er
 			}
 		}
 
-		if pagina.NextPaginationToken == nil {
+		if pagina.Pagination == nil || pagina.Pagination.Next == "" {
 			break
 		}
-
-		token = pagina.NextPaginationToken
+		token = &pagina.Pagination.Next
 	}
 
 	resultado := make(map[string][]string, len(textosPorPosicao))
@@ -157,24 +135,15 @@ func (r *Repositorio) AplicarAlteracoes(
 	remover []string,
 	chunks []rag.Chunk,
 ) error {
-	vetores := make([]*pc.Vector, 0, len(chunks))
+	documentos := make([]pc.Document, 0, len(chunks))
 	novasPosicoes := make(map[string]int)
 	for _, chunk := range chunks {
-		metadata, err := structpb.NewStruct(map[string]interface{}{
-			"document": chunk.Documento,
-			"position": float64(chunk.Posicao),
-			"text":     chunk.Texto,
-		})
-
-		if err != nil {
-			return fmt.Errorf("criar metadados do chunk %q: %w", chunk.Documento, err)
-		}
-
-		valores := chunk.Vetor
-		vetores = append(vetores, &pc.Vector{
-			Id:       vectorID(chunk.Documento, chunk.Posicao),
-			Values:   &valores,
-			Metadata: metadata,
+		documentos = append(documentos, pc.Document{
+			"_id":         vectorID(chunk.Documento, chunk.Posicao),
+			r.vectorField: chunk.Vetor,
+			"document":    chunk.Documento,
+			"position":    chunk.Posicao,
+			"text":        chunk.Texto,
 		})
 
 		if chunk.Posicao > novasPosicoes[chunk.Documento] {
@@ -182,10 +151,16 @@ func (r *Repositorio) AplicarAlteracoes(
 		}
 	}
 
-	for inicio := 0; inicio < len(vetores); inicio += maxUpsertBatchSize {
-		fim := min(inicio+maxUpsertBatchSize, len(vetores))
-		if _, err := r.index.UpsertVectors(ctx, vetores[inicio:fim]); err != nil {
-			return fmt.Errorf("gravar vetores no Pinecone: %w", err)
+	for inicio := 0; inicio < len(documentos); inicio += maxUpsertBatchSize {
+		fim := min(inicio+maxUpsertBatchSize, len(documentos))
+		resposta, err := r.index.UpsertDocuments(ctx, &pc.UpsertDocumentsRequest{
+			Documents: documentos[inicio:fim],
+		})
+		if err != nil {
+			return fmt.Errorf("gravar documentos no Pinecone: %w", err)
+		}
+		if int(resposta.UpsertedCount) != fim-inicio {
+			return fmt.Errorf("Pinecone aceitou %d de %d documentos", resposta.UpsertedCount, fim-inicio)
 		}
 	}
 
@@ -204,8 +179,10 @@ func (r *Repositorio) AplicarAlteracoes(
 
 	for inicio := 0; inicio < len(idsParaRemover); inicio += maxBatchSize {
 		fim := min(inicio+maxBatchSize, len(idsParaRemover))
-		if err := r.index.DeleteVectorsById(ctx, idsParaRemover[inicio:fim]); err != nil {
-			return fmt.Errorf("remover vetores antigos do Pinecone: %w", err)
+		if _, err := r.index.DeleteDocuments(ctx, &pc.DeleteDocumentsRequest{
+			Ids: idsParaRemover[inicio:fim],
+		}); err != nil {
+			return fmt.Errorf("remover documentos antigos do Pinecone: %w", err)
 		}
 	}
 
@@ -213,10 +190,14 @@ func (r *Repositorio) AplicarAlteracoes(
 }
 
 func (r *Repositorio) Buscar(ctx context.Context, embedding []float32, topK int) ([]rag.Resultado, error) {
-	resposta, err := r.index.QueryByVectorValues(ctx, &pc.QueryByVectorValuesRequest{
-		Vector:          embedding,
-		TopK:            uint32(topK),
-		IncludeMetadata: true,
+	resposta, err := r.index.SearchDocuments(ctx, &pc.SearchDocumentsRequest{
+		TopK: int32(topK),
+		ScoreBy: []pc.DocumentScoringMethod{{
+			Type:   "dense_vector",
+			Fields: []string{r.vectorField},
+			Values: &embedding,
+		}},
+		IncludeFields: []string{"document", "position", "text"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("consultar Pinecone: %w", err)
@@ -224,28 +205,36 @@ func (r *Repositorio) Buscar(ctx context.Context, embedding []float32, topK int)
 
 	resultados := make([]rag.Resultado, 0, len(resposta.Matches))
 	for _, match := range resposta.Matches {
-		if match.Vector == nil || match.Vector.Metadata == nil {
-			return nil, fmt.Errorf("Pinecone retornou um resultado sem metadados")
+		if match.Score == nil {
+			return nil, fmt.Errorf("Pinecone retornou um resultado sem similaridade")
 		}
-
-		campos := match.Vector.Metadata.AsMap()
-		documento, docOK := campos["document"].(string)
-		texto, textoOK := campos["text"].(string)
-		posicao, posOK := campos["position"].(float64)
-
-		if !docOK || !textoOK || !posOK || posicao < 1 || posicao > math.MaxInt || math.Trunc(posicao) != posicao {
-			return nil, fmt.Errorf("Pinecone retornou metadados inválidos para o vetor %q", match.Vector.Id)
+		documento, posicao, texto, err := lerCamposDocumento(match.Id, pc.Document(match.Fields))
+		if err != nil {
+			return nil, err
 		}
-
 		resultados = append(resultados, rag.Resultado{
 			Documento:    documento,
-			Posicao:      int(posicao),
+			Posicao:      posicao,
 			Texto:        texto,
-			Similaridade: float64(match.Score),
+			Similaridade: float64(*match.Score),
 		})
 	}
-
 	return resultados, nil
+}
+
+func lerCamposDocumento(id string, campos pc.Document) (string, int, string, error) {
+	documento, docOK := campos["document"].(string)
+	texto, textoOK := campos["text"].(string)
+	posicao, posOK := campos["position"].(float64)
+	if !docOK || documento == "" || !textoOK || !posOK ||
+		posicao < 1 || posicao > math.MaxInt || math.Trunc(posicao) != posicao {
+		return "", 0, "", fmt.Errorf("metadados inválidos para o documento %q", id)
+	}
+	posicaoInt := int(posicao)
+	if id != vectorID(documento, posicaoInt) {
+		return "", 0, "", fmt.Errorf("ID e metadados inconsistentes para o documento %q", id)
+	}
+	return documento, posicaoInt, texto, nil
 }
 
 func vectorID(documento string, posicao int) string {

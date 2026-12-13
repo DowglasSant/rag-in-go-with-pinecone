@@ -52,6 +52,7 @@ func executar(ctx context.Context, pergunta string, topK int, debug io.Writer) e
 		os.Getenv("PINECONE_API_KEY"),
 		os.Getenv("PINECONE_INDEX_HOST"),
 		os.Getenv("PINECONE_NAMESPACE"),
+		os.Getenv("PINECONE_VECTOR_FIELD"),
 	)
 	if err != nil {
 		return err

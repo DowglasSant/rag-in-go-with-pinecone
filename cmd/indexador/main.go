@@ -38,6 +38,7 @@ func executar(ctx context.Context, diretorio string) error {
 		os.Getenv("PINECONE_API_KEY"),
 		os.Getenv("PINECONE_INDEX_HOST"),
 		os.Getenv("PINECONE_NAMESPACE"),
+		os.Getenv("PINECONE_VECTOR_FIELD"),
 	)
 	if err != nil {
 		return err

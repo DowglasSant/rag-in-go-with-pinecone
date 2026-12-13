@@ -22,10 +22,12 @@ type claudeRequest struct {
 }
 
 type claudeResponse struct {
-	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"content"`
+	Content []claudeResponseContent `json:"content"`
+}
+
+type claudeResponseContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 type Claude struct {

@@ -10,7 +10,7 @@ flowchart LR
         D["Documentos .txt e .md"] --> C["Divisão em chunks"]
         C --> V["Voyage · embeddings dos documentos"]
     end
-    V --> P[("Pinecone · índice vetorial")]
+    V --> P[("Pinecone · índice de documentos")]
     subgraph B["2. Busca e resposta"]
         Q["Pergunta"] --> E["Voyage · embedding da pergunta"]
         E --> R["Recuperação por similaridade de cosseno"]
@@ -28,12 +28,12 @@ O indexador lê arquivos `.txt` e `.md` da pasta configurada e os divide em chun
 | Ferramenta | Papel |
 | --- | --- |
 | **Go 1.25+** | Comandos de indexação e busca |
-| **Pinecone Go SDK v7** | Armazenamento e recuperação de vetores |
+| **Pinecone Go SDK v7** | Armazenamento e recuperação de documentos com vetores |
 | **Voyage AI** · `voyage-4` | Embeddings de 1024 dimensões |
 | **Anthropic Claude** · `claude-sonnet-5-5` | Geração de respostas |
 | **godotenv** | Leitura das variáveis de `.env` |
 
-O índice Pinecone deve ser **serverless**, usar a métrica **cosine** e ter **1024 dimensões**. A listagem de vetores usada para sincronização incremental é compatível com índices serverless.
+O índice Pinecone deve ser um **document index** com um campo vetorial denso de **1024 dimensões** e métrica **cosine**. O nome desse campo é configurado em `PINECONE_VECTOR_FIELD`. Os campos `document`, `position` e `text` são enviados como metadados dos documentos e ficam disponíveis para filtros.
 
 ## Início rápido
 
@@ -41,7 +41,7 @@ Você precisa de Go 1.25 ou superior, de uma conta Pinecone e de acesso às APIs
 
 ### 1. Crie o índice no Pinecone
 
-No console do Pinecone, crie um índice vetorial serverless com 1024 dimensões e métrica `cosine`. Copie o host/endereço do índice para a configuração abaixo. Os comandos não criam nem removem o índice.
+No console do Pinecone, crie um **document index** com um campo vetorial denso, por exemplo `embedding`, de 1024 dimensões e métrica `cosine`. Copie o host/endereço do índice para a configuração abaixo. Os comandos não criam nem removem o índice.
 
 ### 2. Configure as chaves
 
@@ -58,6 +58,7 @@ Preencha estas variáveis no `.env`:
 | `PINECONE_API_KEY` | Autenticação com o Pinecone |
 | `PINECONE_INDEX_HOST` | Host do índice criado no console |
 | `PINECONE_NAMESPACE` | Namespace isolado para os vetores (padrão: `oficina`) |
+| `PINECONE_VECTOR_FIELD` | Nome do campo vetorial denso definido no schema (padrão sugerido: `embedding`) |
 | `VOYAGE_API_KEY` | Embeddings na indexação e na busca |
 | `ANTHROPIC_API_KEY` | Respostas na busca |
 
